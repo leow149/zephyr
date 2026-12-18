@@ -1018,6 +1018,17 @@ static K_MUTEX_DEFINE(iid_key_lock);
 /* Callers on different interfaces are not serialized, so first use is
  * guarded here.
  */
+/* Override to supply a persistent RFC 7217 secret (otherwise a random key is
+ * generated on every boot and the stable IIDs change across reboots).
+ */
+__weak int net_ipv6_iid_stable_secret_get(uint8_t *secret, size_t len)
+{
+	ARG_UNUSED(secret);
+	ARG_UNUSED(len);
+
+	return -ENOTSUP;
+}
+
 psa_key_id_t net_ipv6_iid_key_get(psa_key_id_t *cached)
 {
 	psa_key_attributes_t key_attr = PSA_KEY_ATTRIBUTES_INIT;
@@ -1025,6 +1036,26 @@ psa_key_id_t net_ipv6_iid_key_get(psa_key_id_t *cached)
 	psa_key_id_t key_id;
 
 	k_mutex_lock(&iid_key_lock, K_FOREVER);
+
+#if defined(CONFIG_NET_IPV6_IID_STABLE)
+	if (*cached == PSA_KEY_ID_NULL && cached == &secret_key_id) {
+		uint8_t secret[16];
+
+		if (net_ipv6_iid_stable_secret_get(secret, sizeof(secret)) == 0) {
+			psa_set_key_type(&key_attr, PSA_KEY_TYPE_HMAC);
+			psa_set_key_algorithm(&key_attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+			psa_set_key_usage_flags(&key_attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+			psa_set_key_bits(&key_attr, 128);
+			status = psa_import_key(&key_attr, secret, sizeof(secret), cached);
+			psa_reset_key_attributes(&key_attr);
+			memset(secret, 0, sizeof(secret));
+			if (status != PSA_SUCCESS) {
+				*cached = PSA_KEY_ID_NULL;
+				NET_ERR("Cannot import IID secret key (%d)", status);
+			}
+		}
+	}
+#endif
 
 	if (*cached == PSA_KEY_ID_NULL) {
 		/* The secret key must not be guessable, otherwise the
