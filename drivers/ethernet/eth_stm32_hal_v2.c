@@ -292,6 +292,13 @@ allocate_tx_context(struct eth_stm32_hal_dev_data *dev_data, struct net_pkt *pkt
 	}
 }
 
+__weak void eth_stm32_tx_frame_hook(const struct device *dev, uint8_t *frame, size_t len)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(frame);
+	ARG_UNUSED(len);
+}
+
 int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 {
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
@@ -362,6 +369,17 @@ int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 	tx_config.TxBuffer =
 		&dev_data->tx_buffer_header[ctx->first_tx_buffer_index].tx_buff;
 
+	/* Last chance to patch a single-buffer frame (e.g. an NTP transmit timestamp read
+	 * from the PTP clock as late as possible). The hook must keep checksums valid.
+	 */
+	/* no thread may run between the hook and the start of the transfer (a few us) */
+	k_sched_lock();
+	if (total_len <= ETH_STM32_TX_BUF_SIZE) {
+		eth_stm32_tx_frame_hook(dev,
+			dev_data->tx_buffer_header[ctx->first_tx_buffer_index].tx_buff.buffer,
+			total_len);
+	}
+
 	/* Reset TX complete interrupt semaphore before TX request*/
 	k_sem_reset(&dev_data->tx_int_sem);
 
@@ -369,6 +387,7 @@ int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 	/* to wait for the transfer to complete */
 	/* So it is not freed before the interrupt happens */
 	hal_ret = HAL_ETH_Transmit_IT(heth, &tx_config);
+	k_sched_unlock();
 
 	if (hal_ret != HAL_OK) {
 		LOG_ERR("HAL_ETH_Transmit: failed!");

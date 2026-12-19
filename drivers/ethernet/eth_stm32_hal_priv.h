@@ -170,6 +170,10 @@ struct eth_stm32_hal_dev_data {
 void eth_stm32_setup_mac_filter(ETH_HandleTypeDef *heth);
 void eth_stm32_set_mac_config(const struct device *dev, struct phy_link_state *state);
 int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt);
+/* Called with the complete frame in the DMA buffer right before transmission starts.
+ * Weak no-op; an application may override it to patch the frame (keeping checksums valid).
+ */
+void eth_stm32_tx_frame_hook(const struct device *dev, uint8_t *frame, size_t len);
 struct net_pkt *eth_stm32_rx(const struct device *dev);
 int eth_stm32_hal_init(const struct device *dev);
 int eth_stm32_hal_start(const struct device *dev, struct net_if *iface);
