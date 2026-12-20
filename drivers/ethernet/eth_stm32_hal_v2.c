@@ -510,8 +510,12 @@ struct net_pkt *eth_stm32_rx(const struct device *dev)
 	 * can be lowered below the frame size (e.g. an IPv6 RA MTU option of 1492),
 	 * which made every full-size frame fail to be copied.
 	 */
-	pkt = net_pkt_rx_alloc_on_iface(dev_data->iface, K_MSEC(100));
-	if (pkt != NULL && net_pkt_alloc_buffer_raw(pkt, total_len, K_MSEC(100)) != 0) {
+	k_timepoint_t alloc_end = sys_timepoint_calc(K_MSEC(100));
+
+	/* one 100 ms budget for both allocations, as net_pkt_rx_alloc_with_buffer() had */
+	pkt = net_pkt_rx_alloc_on_iface(dev_data->iface, sys_timepoint_timeout(alloc_end));
+	if (pkt != NULL &&
+	    net_pkt_alloc_buffer_raw(pkt, total_len, sys_timepoint_timeout(alloc_end)) != 0) {
 		net_pkt_unref(pkt);
 		pkt = NULL;
 	}
