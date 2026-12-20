@@ -505,16 +505,8 @@ struct net_pkt *eth_stm32_rx(const struct device *dev)
 	}
 #endif /* CONFIG_PTP_CLOCK_STM32_HAL */
 
-	/* Size the buffer by the received frame, not by the interface MTU:
-	 * net_pkt_rx_alloc_with_buffer() caps it at MTU + L2 header, and the MTU
-	 * can be lowered below the frame size (e.g. an IPv6 RA MTU option of 1492),
-	 * which made every full-size frame fail to be copied.
-	 */
-	pkt = net_pkt_rx_alloc_on_iface(dev_data->iface, K_MSEC(100));
-	if (pkt != NULL && net_pkt_alloc_buffer_raw(pkt, total_len, K_MSEC(100)) != 0) {
-		net_pkt_unref(pkt);
-		pkt = NULL;
-	}
+	pkt = net_pkt_rx_alloc_with_buffer(dev_data->iface,
+					   total_len, NET_AF_UNSPEC, 0, K_MSEC(100));
 	if (!pkt) {
 		LOG_ERR("Failed to obtain RX buffer");
 		goto release_desc;
